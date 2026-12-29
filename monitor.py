@@ -9,8 +9,8 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 STATE_FILE = "last_state.json"
 
-CHECK_INTERVAL = 5    # 縮短為每 5 秒即時檢查一次
-RUN_DURATION = 300    # 延長單輪持續監控至 5 分鐘（300 秒），減少排程交接空窗
+CHECK_INTERVAL = 5    # 每 5 秒即時檢查一次
+RUN_DURATION = 300    # 單輪持續監控 5 分鐘（300 秒）
 
 TW_TZ = timezone(timedelta(hours=8))
 
@@ -129,4 +129,47 @@ def check_once(session, seen, is_first_run):
 
             msg = (
                 f"🏁 新平倉結算\n"
-                f"幣
+                f"幣種：{symbol} ({p.get('side', 'N/A')})\n"
+                f"開倉均價：{avg_cost:g} USDT\n"
+                f"平倉均價：{avg_close:g} USDT\n"
+                f"平倉總價值：{total_val:,.2f} USDT\n"
+                f"已實現盈虧：{pnl:,.4f} USDT\n"
+                f"平倉時間：{time_str} (UTC+8)"
+            )
+            alerts.append(msg)
+
+    if is_first_run:
+        send_tg(
+            f"✅ 幣安帶單員 {PORTFOLIO_ID} 極速監控已啟動！\n"
+            f"已記錄初始資料（成交 {len(trades)} 筆、平倉 {len(positions)} 筆），每 {CHECK_INTERVAL} 秒即時檢查。"
+        )
+        changed = True
+    else:
+        for msg in alerts:
+            send_tg(msg)
+
+    return changed
+
+
+def main():
+    session = requests.Session()
+    session.headers.update(HEADERS)
+
+    is_first_run = not os.path.exists(STATE_FILE)
+    seen = load_state()
+
+    start_time = time.time()
+    while True:
+        changed = check_once(session, seen, is_first_run)
+        is_first_run = False
+        if changed:
+            save_state(seen)
+
+        elapsed = time.time() - start_time
+        if elapsed >= RUN_DURATION:
+            break
+        time.sleep(CHECK_INTERVAL)
+
+
+if __name__ == "__main__":
+    main()
